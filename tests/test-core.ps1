@@ -855,7 +855,8 @@ try{
   }
   # Reboot asymmetry diagnostic (read-only): persistent owner-tagged NRPT rules
   # without a matching ActiveStore /32 route must be flagged, never repaired.
-  $asymOwnerTag='Selective-VPN-Bypass-owned:'+[guid]::NewGuid().ToString('D')
+  $asymOwnerId=[guid]::NewGuid().ToString('D')
+  $asymOwnerTag='Selective-VPN-Bypass-owned:'+$asymOwnerId
   $asymOwned=[pscustomobject]@{Name='asym-owned';Namespace=@('example.org');Comment=$asymOwnerTag;NameServers=@('192.0.2.53')}
   $asymLegacy=[pscustomobject]@{Name='asym-legacy';Namespace=@('.example.org');Comment='Selective-VPN-Bypass-owned';NameServers=@('192.0.2.53')}
   $asymForeign=[pscustomobject]@{Name='asym-foreign';Namespace=@('example.net');Comment='Another-VPN';NameServers=@('192.0.2.53')}
@@ -864,7 +865,7 @@ try{
   }
   $asymRoute=[pscustomobject]@{DestinationPrefix='192.0.2.10/32';NextHop='192.0.2.1';InterfaceIndex=9;RouteMetric=1}
   $asymJournal=[ordered]@{
-    version=8;ownerId=[guid]::NewGuid().ToString('D');wifiIndex=9;
+    version=8;ownerId=$asymOwnerId;wifiIndex=9;
     rules=@('asym-owned');
     ruleDetails=@(@{name='asym-owned';namespace='example.org';servers=@('192.0.2.53')});
     routes=@([pscustomobject]@{prefix='192.0.2.10/32';gateway='192.0.2.1'});
