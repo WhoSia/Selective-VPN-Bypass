@@ -97,13 +97,25 @@ function Is-IPv4([string]$s){
  $ip=$null
  return ([Net.IPAddress]::TryParse($s,[ref]$ip) -and $ip.AddressFamily -eq 'InterNetwork')
 }
+function ConvertFrom-ValidatedDomains($doc){
+ # Read and mutate paths share this strict validator: a non-array domains value
+ # or a non-string entry is rejected before Add/Remove can overwrite the
+ # original bytes. Never coerce values with [string] here.
+ if($null -eq $doc -or $null -eq $doc.domains -or
+    $doc.domains -is [string] -or $doc.domains -isnot [array]){
+  throw 'Malformed local domains configuration. Original file preserved.'
+ }
+ $out=@()
+ foreach($v in @($doc.domains)){
+  if($v -isnot [string]){throw 'Malformed local domains configuration entry. Original file preserved.'}
+  $out+=Normalize-Target $v
+ }
+ return @($out|Sort-Object -Unique)
+}
 function Targets{
  if(!(Test-Path -LiteralPath $ConfigPath)){return @()}
  $doc=Get-Content -LiteralPath $ConfigPath -Raw|ConvertFrom-Json
- if($null -eq $doc.domains){throw 'Malformed local domains configuration.'}
- $out=@()
- foreach($v in @($doc.domains)){$out+=Normalize-Target ([string]$v)}
- return @($out|Sort-Object -Unique)
+ return ConvertFrom-ValidatedDomains $doc
 }
 function State{
  if(Test-Path -LiteralPath $StatePath){return Get-Content -LiteralPath $StatePath -Raw|ConvertFrom-Json}
@@ -394,12 +406,7 @@ function Get-ConfigHealth {
  if(-not (Test-Path -LiteralPath $ConfigPath)){return 'ABSENT'}
  try{
   $doc=Get-Content -LiteralPath $ConfigPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
-  if($null -eq $doc -or $null -eq $doc.domains -or
-     $doc.domains -is [string] -or $doc.domains -isnot [array]){return 'INVALID'}
-  foreach($item in $doc.domains){
-   if($item -isnot [string]){return 'INVALID'}
-   [void](Normalize-Target $item)
-  }
+  [void](ConvertFrom-ValidatedDomains $doc)
   return 'OK'
  }catch{return 'INVALID'}
 }

@@ -773,6 +773,70 @@ try{
     Set-Content -LiteralPath $ConfigPath -Value $originalConfig -NoNewline -Encoding UTF8
   }
   if((Get-ConfigHealth) -ne 'OK'){throw 'Valid configuration not recognized'}
+
+  # Strict saved-list parity (d0c5bbe): list/add/remove must reject malformed
+  # JSON, non-array domains and non-string entries exactly like the inspector,
+  # and every rejected attempt must leave the original bytes untouched.
+  try{
+    $malformedConfigs=@(
+      '{"domains": ["example.com", }',
+      '{"domains":"single.example"}',
+      '{"domains":{"name":"object.example"}}',
+      '{"domains":123}',
+      '{"domains":null}',
+      '{}',
+      '{"domains":["ok.example",123]}',
+      '{"domains":["ok.example",["nested.example"]]}',
+      '{"domains":["ok.example",true]}',
+      '{"domains":["ok.example",null]}',
+      '{"domains":["ok.example",{"name":"object.example"}]}'
+    )
+    foreach($malformed in $malformedConfigs){
+      [IO.File]::WriteAllText($ConfigPath,$malformed,[Text.UTF8Encoding]::new($false))
+      $expectedBytes=[IO.File]::ReadAllBytes($ConfigPath)
+      if((Get-ConfigHealth) -ne 'INVALID'){throw ('Malformed config was misreported as valid: '+$malformed)}
+      $actionCases=@(
+        @{action='list';domain=''},
+        @{action='add';domain='valid.example'},
+        @{action='remove';domain='ok.example'},
+        @{action='inspect';domain=''}
+      )
+      foreach($actionCase in $actionCases){
+        if($actionCase.action -eq 'inspect'){
+          $diagnostic=@(& $core -Action inspect -ConfigDir $testDir 3>&1)
+          if(($diagnostic -join ' ') -notmatch 'Recovery inspection: CONFIG_INVALID'){
+            throw ('Inspector did not report CONFIG_INVALID: '+$malformed)
+          }
+        }else{
+          $rejected=$false
+          try{
+            if($actionCase.domain){& $core -Action $actionCase.action -Domain $actionCase.domain -ConfigDir $testDir | Out-Null}
+            else{& $core -Action $actionCase.action -ConfigDir $testDir | Out-Null}
+          }catch{$rejected=$true}
+          if(-not $rejected){throw ('Malformed config was accepted by '+$actionCase.action+': '+$malformed)}
+        }
+        $currentBytes=[IO.File]::ReadAllBytes($ConfigPath)
+        if(([Convert]::ToBase64String($expectedBytes)) -cne ([Convert]::ToBase64String($currentBytes))){
+          throw ('Malformed configuration bytes were changed by '+$actionCase.action+': '+$malformed)
+        }
+      }
+    }
+    # Empty and single-domain arrays are valid and must keep working.
+    [IO.File]::WriteAllText($ConfigPath,'{"domains":[]}',[Text.UTF8Encoding]::new($false))
+    if((Get-ConfigHealth) -ne 'OK'){throw 'Empty domains array was misreported as invalid'}
+    if(@(& $core -Action list -ConfigDir $testDir).Count -ne 0){throw 'Empty domains array did not list as empty'}
+    [IO.File]::WriteAllText($ConfigPath,'{"domains":["single.example"]}',[Text.UTF8Encoding]::new($false))
+    if((Get-ConfigHealth) -ne 'OK'){throw 'Single-domain array was misreported as invalid'}
+    $single=@(& $core -Action list -ConfigDir $testDir)
+    if($single.Count -ne 1 -or $single[0] -ne 'single.example'){throw 'Single-domain array did not list correctly'}
+    & $core -Action add -Domain 'second.example' -ConfigDir $testDir | Out-Null
+    $two=@(& $core -Action list -ConfigDir $testDir|Sort-Object)
+    if(($two -join ',') -ne 'second.example,single.example'){throw 'Add after single-domain array lost or duplicated entries'}
+  }finally{
+    Set-Content -LiteralPath $ConfigPath -Value $originalConfig -NoNewline -Encoding UTF8
+  }
+  if((Get-ConfigHealth) -ne 'OK'){throw 'Valid configuration was not restored after strict-list tests'}
+  Write-Host 'Strict saved-list validation PASS: malformed JSON, non-array domains, non-string entries rejected; original bytes preserved.'
   $foreignOwned=[pscustomobject]@{
     Name='other-portable-guid';Namespace=@('orphan.example');Comment='Selective-VPN-Bypass-owned';NameServers=@('192.0.2.53')
   }
