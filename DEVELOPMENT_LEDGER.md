@@ -533,6 +533,14 @@
 - **범위 밖 기존 한계(변경 없음):** IPv4 `/32`만 지원(IPv6/DoH/QUIC/CDN 미해결); 일반 GUI가 `%LOCALAPPDATA%\SelectiveVPNBypass\runtime-v4`에 `.ps1`을 풀어 `-ExecutionPolicy Bypass`로 실행하는 TOCTOU 경로; `Local\` 뮤텍스의 세션 한정; 어댑터 이름 `Wi-Fi`/`VPN - VPN Client` 하드코딩; 사용자 쓰기 가능 저널 신뢰(P0); 전역 `PolicyStore` 설계.
 - **다음 검증(사용자 Windows PC):** (1) `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\test-core.ps1`, (2) CI Windows Portable + 격리 Windows NRPT/route 통합 결과 확인, (3) 실제 강제 재부팅 뒤 `Inspect`의 `REBOOT_ASYMMETRY`/`DNS_ONLY` 경고 확인 후 `Apply` 또는 `Restore`로 복구, (4) junction 상위 경로 Portable 폴더에서 관리자 worker 거부 확인.
 
+## 2026-12-30 23:03 KST — Q85 CI 결과 및 테스트 모의 소유자 ID 정정 [COMMITTED / CI SUCCESS]
+
+- [`4637bea`](https://github.com/WhoSia/Selective-VPN-Bypass/commit/4637bea3656d8938abdc47a6a5fd8ffdf6a5c47c): 직전 `c217dbc`의 Windows Portable CI(실행 `52764992601`)가 새 `inspect` CLI 모의 테스트에서 `Recovery inspection: CONFLICT`로 실패. 원인은 테스트 설정 오류—모의 NRPT 정책의 owner GUID와 v8 저널 `ownerId`가 서로 다른 난수여서 `Inspect-JournalSnapshot`이 정상적으로 `CONFLICT`로 판정했고 `REBOOT_ASYMMETRY` 코드까지 도달하지 않음. 저널과 모의 정책이 같은 `ownerId`를 쓰도록 정정(제품 코드 변경 없음). `c217dbc` 실행에서도 기존 회귀와 새 saved-list 검증·`Get-RebootAsymmetry` 단위 테스트는 Windows PowerShell 5.1에서 모두 PASS였음.
+- **최종 CI (`4637bea`, 모두 SUCCESS):**
+  - [Build Windows portable `52765254449`](https://github.com/WhoSia/Selective-VPN-Bypass/actions/runs/52765254449): Windows PowerShell `tests/test-core.ps1` PASS(`Strict saved-list validation PASS`, `Reboot asymmetry diagnostic PASS`, `Reboot asymmetry inspect CLI PASS` 포함), WinForms 초기화 스모크 PASS, GUI 3회 상호작용 스모크 PASS, Go `go test ./... -v` PASS(7개, `TestReparsePointDetectsNTFSJunction` 실제 NTFS junction PASS 포함), Windows x64 컴파일·ZIP 아티팩트 업로드 PASS. ZIP SHA-256 `103907AD3E8C144DAD014E5DD28268E3FAE760D8440E8ED3C63C3A9B8E349D19`.
+  - [Isolated Windows network recovery integration `52765254644`](https://github.com/WhoSia/Selective-VPN-Bypass/actions/runs/52765254644): 격리 runner에서 실제 NRPT/ActiveStore 경로 주입·복구(v7/v8) PASS.
+- **미검증으로 남는 것:** 샌드박스에서 `pwsh` 미실행으로 AST·정적 검사는 Python 구조 검사만 수행(Windows PowerShell 5.1 실제 실행은 위 CI가 담당). `apply`의 `pendingRules=@()` 초기화는 관리자 권한·실제 어댑터가 필요한 경로라 자동 테스트 미포함 — 사용자 PC에서 실제 `Apply`→강제 재부팅→`Inspect`의 `REBOOT_ASYMMETRY`/`DNS_ONLY` 경고 및 `Restore` 확인 권장.
+
 ## 이후 기록 템플릿
 
 ```markdown
