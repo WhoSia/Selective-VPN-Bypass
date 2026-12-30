@@ -516,6 +516,23 @@
 - **검증 상태:** 새 코드의 Windows Portable CI 결과 확인 전; 격리 Windows 실제 NRPT/route 변경은 이 변경 단위에서 시행하지 않음. 성공 여부는 실제 Actions 완료 후 판정.
 - **방향:** 안전한 거부 경계 강화와 권위 저장소 구축을 구분하여, disposable Windows VM에서 경로 정체성/ACL/크래시 복구를 독립적으로 수락하기 전 자동 마이그레이션 금지.
 
+## 2026-12-30 22:58 KST — Q85 보안·신뢰성 안전 패치 (d0c5bbe 동등 반영, 재부팅 비대칭 진단, junction 차단) [COMMITTED / CI PENDING]
+
+- **동기:** 2026-12-30 라인 단위 감사(`#28113`)에서 확인된 미푸시 로컬 커밋 `d0c5bbe`(domains 검증), `apply` 저널 `pendingRules` 미초기화, 강제 재부팅 후 NRPT만 남는 비대칭, `os.ModeSymlink`가 놓치는 NTFS junction/reparse point를 사용자 승인(`#28162`)에 따라 `main`에 직접 미세 커밋으로 반영. OS `PolicyStore` 동작은 바꾸지 않음(실제 Windows 검증 전 변경 금지).
+- **d0c5bbe 대조:** 원격 `WhoSia/Selective-VPN-Bypass` branches에는 `main`만 있고 GitHub API `commits/d0c5bbe`는 `No commit found for SHA`. Drive `ChatGPT CHAT ARCHIVE`의 `2—20261123.md`를 읽기 전용으로 확인한 결과, 로컬 커밋 `d0c5bbe`는 "목록 조회·추가·삭제가 모두 이런 파일을 거부 … 잘못된 원본의 바이트 유지 … 빈 배열과 단일 도메인 배열도 테스트"로 기록돼 있었고, 이번 수정은 그와 동등한 범위를 구현함.
+- [`7a52078`](https://github.com/WhoSia/Selective-VPN-Bypass/commit/7a52078a8c69fc97a737e855f4061b61380c8320): `ConvertFrom-ValidatedDomains` 공유 검증기 추가. `Targets`가 `[string]` 강제 변환 대신 `domains` 비배열·비문자열·중첩 배열·null 항목을 거부하고 `Get-ConfigHealth`도 같은 검증기를 사용. 거부 시 원본 바이트 보존. 테스트: 손상 JSON·비배열 `domains`·비문자열 항목에 대해 list/add/remove/inspect 거부 + 바이트 보존, 빈 배열·단일 도메인 배열 허용 회귀.
+- [`bd2f354`](https://github.com/WhoSia/Selective-VPN-Bypass/commit/bd2f35463df4fa15cb080d1f807eaf0683a4f028): `apply`가 만드는 새 v8 저널에 `pendingRules=@()` 명시 초기화. (apply는 관리자 권한·실제 어댑터가 필요해 자동 회귀 테스트 없음 — 컴파일·정적 검증만.)
+- [`ca700d6`](https://github.com/WhoSia/Selective-VPN-Bypass/commit/ca700d6d76eca92fa06a1a936a5f30b3a185d9ff): `Test-OwnerTaggedNrpt`·`Get-RebootAsymmetry` 읽기 전용 헬퍼 추가. `Add-DnsClientNrptRule`(영구) vs `New-NetRoute -PolicyStore ActiveStore`(재부팅 시 소멸) 비대칭을 `DNS_ONLY`/`ROUTE_ONLY`/`BALANCED`로 분류. `inspect`는 `REBOOT_ASYMMETRY` 코드·카운트·경고를, `status`는 `Reboot asymmetry check:` 줄·경고를 출력. `PolicyStore` 수정 없음. 모의 저널·NRPT/라우트로 헬퍼 6경우와 읽기 전용 inspect CLI(저널 바이트 불변) 회귀 테스트 추가.
+- [`0cdfe39`](https://github.com/WhoSia/Selective-VPN-Bypass/commit/0cdfe393f7f468f5494ff6e6b2790f2738d25eb0): `reparse_windows.go`(`syscall.GetFileAttributes` + `FILE_ATTRIBUTE_REPARSE_POINT`)·`reparse_other.go`(비Windows 스텁) 추가, `validatePortableFileBoundary`의 모든 상위 경로와 데이터 파일 2종에 연결. `reparse_windows_test.go`는 `mklink /J` NTFS junction으로 상위 경로·데이터 파일 차단을 검사(Windows CI 실행용), `reparse_other_test.go`는 스텁 확인.
+- **실행/테스트 환경:**
+  - 샌드박스에 Go가 없어 `.local/go`에 `go1.27.5` 설치 후 `GOOS=windows GOARCH=amd64 go build ./...` PASS, `go vet ./...`(Windows) PASS, `GOOS=windows GOARCH=amd64 go test -c` PASS.
+  - Linux에서 `go test ./...`는 `main.go`가 빌드 태그 없이 Windows 전용 `syscall.NewLazyDLL`을 쓰므로 패키지 컴파일 자체가 불가(기존 한계). 비공식 스크래치 하네스(`main.go` 대체, 커밋 안 함)에서 플랫폼 중립 5/5 테스트 PASS, `powershell.exe`를 호출하는 기존 테스트 2건은 Linux에서 실패(예상).
+  - `pwsh` 없음: PowerShell 7.7.1/7.4.22 리눅스 빌드를 시도했으나 샌드박스에 `/etc/passwd`가 없고 `RLIMIT_DATA=2GB`라 runspace 초기화 전 OOM으로 중단. PowerShell AST/런타임 검증은 수행하지 못함. 대신 Python 구조 검사(따옴표·here-string·괄호 균형)로 `.ps1` 5개 PASS.
+  - **미검증(정직 표기):** 모든 PowerShell 런타임 동작(새 `domains` 회귀, `Get-RebootAsymmetry` 테스트, `inspect` CLI 모의 테스트, GUI 스모크/상호작용, live NRPT/route 통합)은 로컬에서 실행하지 못했고 GitHub Actions `windows-latest` 결과로만 확인된다. NTFS junction 테스트는 컴파일만 확인. Windows PowerShell 5.1 실행 결과는 CI 완료 후 별도 기록.
+  - CI 결과: 이 기록 작성 시점에는 push 후 실행 중. 완료 후 결과를 추가 기록 예정.
+- **범위 밖 기존 한계(변경 없음):** IPv4 `/32`만 지원(IPv6/DoH/QUIC/CDN 미해결); 일반 GUI가 `%LOCALAPPDATA%\SelectiveVPNBypass\runtime-v4`에 `.ps1`을 풀어 `-ExecutionPolicy Bypass`로 실행하는 TOCTOU 경로; `Local\` 뮤텍스의 세션 한정; 어댑터 이름 `Wi-Fi`/`VPN - VPN Client` 하드코딩; 사용자 쓰기 가능 저널 신뢰(P0); 전역 `PolicyStore` 설계.
+- **다음 검증(사용자 Windows PC):** (1) `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\test-core.ps1`, (2) CI Windows Portable + 격리 Windows NRPT/route 통합 결과 확인, (3) 실제 강제 재부팅 뒤 `Inspect`의 `REBOOT_ASYMMETRY`/`DNS_ONLY` 경고 확인 후 `Apply` 또는 `Restore`로 복구, (4) junction 상위 경로 Portable 폴더에서 관리자 worker 거부 확인.
+
 ## 이후 기록 템플릿
 
 ```markdown

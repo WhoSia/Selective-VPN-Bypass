@@ -45,9 +45,13 @@ Possible results are `NO_JOURNAL` (this folder has no journal), `MATCHED_SNAPSHO
 
 **Do not erase the journal or copy one portable folder's state into another** just because the inspector reports a mismatch. A previous installation or third-party software may still own overlapping Windows objects. The inspector intentionally never attempts automatic cleanup.
 
+Inspect also runs a read-only **reboot-asymmetry check** (`BALANCED`, `DNS_ONLY`, or `ROUTE_ONLY`) and reports `REBOOT_ASYMMETRY` when owner-tagged NRPT policies persist without a matching ActiveStore `/32` route, or when recorded managed routes remain while the owner DNS policies are gone. NRPT rules survive a hard reboot while `New-NetRoute -PolicyStore ActiveStore` entries do not, so DNS may bypass the VPN without matching traffic routes. This is an advisory warning only: the PolicyStore design is unchanged and requires real Windows runtime verification before any change.
+
 ## Configuration health, ownership hints and long operations
 
 **Inspect** now distinguishes a malformed saved exception JSON from a missing journal. A malformed list reports `CONFIG_INVALID`; the original bytes are left untouched and Add/Remove are disabled in the GUI until the file is repaired independently. Do not replace a corrupted file with an empty list without first preserving and inspecting it.
+
+The same strict saved-list rule applies to List/Add/Remove: a non-array `domains` value or any non-string entry is rejected before a write, preserving the original bytes. Empty and single-domain arrays remain valid.
 
 If Windows has owner-tagged NRPT policies not attributable to the journal for this portable folder, Inspect reports `UNATTRIBUTED_POLICIES` when no more urgent journal status is present. This is **not proof** that the policy belongs to another copy: it may be a stale rule. The app does not automatically adopt, remove, or overwrite those policies.
 
@@ -67,7 +71,7 @@ Older v3–v7 journals remain readable under their original compatibility rules.
 
 The JSON writer uses temporary files and Windows same-volume replacement. If replacement fails after a backup is created, it **retains that backup** rather than deleting it without inspection. A locked-destination regression confirms preservation of original bytes. This is not a guarantee against sudden power loss; there is no verified durable flush protocol.
 
-Before elevated Apply or Restore, the Go helper refuses a Portable directory or named saved-list/recovery-journal path that is not an ordinary filesystem object in its current observation. The check is a limited `Lstat` preflight: it does not establish file-handle identity, prove ACL authority, inspect every ancestor junction, or eliminate hardlinks and replacement races. Legitimate symlink-based Portable layouts may now be rejected until manually reviewed.
+Before elevated Apply or Restore, the Go helper refuses a Portable directory or named saved-list/recovery-journal path that is not an ordinary filesystem object in its current observation. The check is a limited path preflight: on Windows it also rejects NTFS junctions and other reparse points through `FILE_ATTRIBUTE_REPARSE_POINT` (`GetFileAttributes`) for the Portable folder's ancestors and the named data files, but it does not establish file-handle identity, prove ACL authority, or eliminate hardlinks and replacement races. Legitimate symlink-based Portable layouts may now be rejected until manually reviewed.
 
 Full Restore preflight now reads the committed NRPT inventory once rather than querying Windows separately for each completed rule, while per-object queries immediately before mutation remain in place. This reduces avoidable system calls; it is not a promise of overall linear-time execution.
 
