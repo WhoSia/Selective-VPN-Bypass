@@ -410,6 +410,59 @@ function Get-ConfigHealth {
   return 'OK'
  }catch{return 'INVALID'}
 }
+function Test-OwnerTaggedNrpt($rule) {
+ $comment=[string]$rule.Comment
+ return ($comment -ceq $OwnerComment -or $comment.StartsWith($OwnerComment+':',[StringComparison]::Ordinal))
+}
+# Read-only reboot asymmetry diagnostic.
+# Add-DnsClientNrptRule persists across reboot, but New-NetRoute uses
+# -PolicyStore ActiveStore and is cleared by a hard reboot. Persistent
+# owner-tagged DNS policies without matching ActiveStore /32 routes leave DNS
+# bypassed while traffic still follows the VPN default route. This helper only
+# classifies a snapshot; it never changes DNS policy or routes. Any real change
+# to the PolicyStore design still requires Windows runtime testing.
+function Get-RebootAsymmetry($nrptRules,$ipv4Routes,$journal) {
+ $owned=@($nrptRules|Where-Object{ $null -ne $_ -and (Test-OwnerTaggedNrpt $_) })
+ $routeList=@($ipv4Routes|Where-Object{ $null -ne $_ })
+ $journalValid=$false
+ if($null -ne $journal){
+  try{Assert-RecoveryJournal $journal;$journalValid=$true}catch{$journalValid=$false}
+ }
+ $matching=@()
+ if($journalValid){
+  $recorded=@(Route-Records $journal)
+  foreach($route in $routeList){
+   foreach($record in $recorded){
+    if(Test-ManagedRouteMatch $route $record ([int]$journal.wifiIndex)){
+     $matching+=,$route
+     break
+    }
+   }
+  }
+ }else{
+  # Without a usable journal no tuple identity can be proven; an IPv4 /32 host
+  # route is only a conservative candidate bypass route.
+  foreach($route in $routeList){
+   if([string]$route.DestinationPrefix -match '^((?:[0-9]{1,3}\.){3}[0-9]{1,3})/32$'){$matching+=,$route}
+  }
+ }
+ $activeRecordedRules=0
+ if($journalValid){
+  $doneRules=@($journal.restoreDoneRules)
+  $doneIntents=@($journal.restoreDoneIntents)
+  $activeRecordedRules=@($journal.rules|Where-Object{$_ -and $doneRules -cnotcontains ([string]$_)}).Count +
+   @(Pending-NrptRecords $journal|Where-Object{$doneIntents -cnotcontains ([string]$_.namespace)}).Count
+ }
+ $code='BALANCED';$warning=''
+ if($owned.Count -gt 0 -and $matching.Count -eq 0){
+  $code='DNS_ONLY'
+  $warning='Owner-tagged persistent DNS policies exist ('+$owned.Count+') but no matching ActiveStore /32 route was found. NRPT rules persist across reboot while ActiveStore routes do not, so DNS may bypass the VPN without matching traffic routes. Re-apply or run Restore after inspecting ownership; no changes were made.'
+ }elseif($journalValid -and $activeRecordedRules -gt 0 -and $owned.Count -eq 0 -and $matching.Count -gt 0){
+  $code='ROUTE_ONLY'
+  $warning='Managed /32 routes exist ('+$matching.Count+') but the recorded owner-tagged DNS policies are absent. Traffic may bypass the VPN while DNS still follows it. Inspect before re-applying or restoring; no changes were made.'
+ }
+ return [pscustomobject]@{Code=$code;OwnedNrpt=$owned.Count;MatchingRoutes=$matching.Count;Warning=$warning}
+}
 function Get-UnattributedOwnedNrpt($journal,$nrptRules) {
  $named=@()
  $pending=@()
@@ -420,7 +473,7 @@ function Get-UnattributedOwnedNrpt($journal,$nrptRules) {
  }
  $other=@()
  foreach($rule in @($nrptRules)){
-  if([string]$rule.Comment -cne $OwnerComment -and -not ([string]$rule.Comment).StartsWith($OwnerComment+':',[StringComparison]::Ordinal)){continue}
+  if(-not (Test-OwnerTaggedNrpt $rule)){continue}
   if($named -contains ([string]$rule.Name)){continue}
   $knownPending=$false
   foreach($intent in $pending){
@@ -692,6 +745,11 @@ try {
   $routes=@(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue|
    Where-Object DestinationPrefix -eq '0.0.0.0/0')
   $routes|Select-Object InterfaceAlias,NextHop,RouteMetric|Format-Table -AutoSize|Out-String|Write-Output
+  try{
+   $asymmetry=Get-RebootAsymmetry @(Get-DnsClientNrptRule -ErrorAction Stop) @(Get-NetRoute -AddressFamily IPv4 -ErrorAction Stop) (State)
+   Write-Output ("Reboot asymmetry check: "+$asymmetry.Code)
+   if($asymmetry.Code -ne 'BALANCED'){Write-Warning $asymmetry.Warning}
+  }catch{Write-Warning ("Reboot asymmetry check unavailable: "+$_)}
   Write-Output ("Saved entries: "+@((Targets)).Count+"; Recovery journal present (not proof of active routing): "+[bool](State))
   break
  }
@@ -756,11 +814,15 @@ try {
    $report=Inspect-JournalSnapshot $state $allNrpt $allRoutes
    $configHealth=Get-ConfigHealth
    $unattributed=@(Get-UnattributedOwnedNrpt $state $allNrpt)
+   $asymmetry=Get-RebootAsymmetry $allNrpt $allRoutes $state
    $code=$report.Code
    if($unattributed.Count -gt 0 -and $code -in @('NO_JOURNAL','MATCHED_SNAPSHOT')){
     $code='UNATTRIBUTED_POLICIES'
    }
    if($configHealth -eq 'INVALID'){$code='CONFIG_INVALID'}
+   if($asymmetry.Code -ne 'BALANCED' -and $code -in @('NO_JOURNAL','MATCHED_SNAPSHOT','UNATTRIBUTED_POLICIES','MISMATCH')){
+    $code='REBOOT_ASYMMETRY'
+   }
    Write-Output ("Recovery inspection: "+$code)
    Write-Output $report.Reason
    Write-Output ("Saved list: "+$configHealth)
@@ -770,6 +832,8 @@ try {
    if($unattributed.Count -gt 0){
     Write-Warning ("Owner-tagged NRPT policies not attributable to this journal: "+$unattributed.Count+". May be a stale rule or another portable folder; ownership is NOT proven.")
    }
+   Write-Output ("Reboot asymmetry check: "+$asymmetry.Code+" (owner-tagged DNS policies="+$asymmetry.OwnedNrpt+", matching ActiveStore /32 routes="+$asymmetry.MatchingRoutes+")")
+   if($asymmetry.Code -ne 'BALANCED'){Write-Warning ('Reboot asymmetry ('+$asymmetry.Code+'): '+$asymmetry.Warning)}
    if($null -ne $state){
     Write-Output ("Recorded objects: DNS policies="+$report.Rules+" IPv4 routes="+$report.Routes)
     Write-Output ("Completed="+$report.Completed+" unfinished="+$report.Pending+" missing="+$report.Missing+" conflicts="+$report.Conflicts)

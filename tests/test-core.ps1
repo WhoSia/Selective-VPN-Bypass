@@ -853,6 +853,78 @@ try{
   }) @($foreignOwned)).Count -ne 0){
     throw 'Journal-known policy was counted as unattributed'
   }
+  # Reboot asymmetry diagnostic (read-only): persistent owner-tagged NRPT rules
+  # without a matching ActiveStore /32 route must be flagged, never repaired.
+  $asymOwnerTag='Selective-VPN-Bypass-owned:'+[guid]::NewGuid().ToString('D')
+  $asymOwned=[pscustomobject]@{Name='asym-owned';Namespace=@('example.org');Comment=$asymOwnerTag;NameServers=@('192.0.2.53')}
+  $asymLegacy=[pscustomobject]@{Name='asym-legacy';Namespace=@('.example.org');Comment='Selective-VPN-Bypass-owned';NameServers=@('192.0.2.53')}
+  $asymForeign=[pscustomobject]@{Name='asym-foreign';Namespace=@('example.net');Comment='Another-VPN';NameServers=@('192.0.2.53')}
+  if(-not (Test-OwnerTaggedNrpt $asymOwned) -or -not (Test-OwnerTaggedNrpt $asymLegacy) -or (Test-OwnerTaggedNrpt $asymForeign)){
+    throw 'Owner tag classification failed'
+  }
+  $asymRoute=[pscustomobject]@{DestinationPrefix='192.0.2.10/32';NextHop='192.0.2.1';InterfaceIndex=9;RouteMetric=1}
+  $asymJournal=[ordered]@{
+    version=8;ownerId=[guid]::NewGuid().ToString('D');wifiIndex=9;
+    rules=@('asym-owned');
+    ruleDetails=@(@{name='asym-owned';namespace='example.org';servers=@('192.0.2.53')});
+    routes=@([pscustomobject]@{prefix='192.0.2.10/32';gateway='192.0.2.1'});
+    pendingRoutes=@();pendingRules=@()
+  }
+  $dnsOnly=Get-RebootAsymmetry @($asymOwned) @() $asymJournal
+  if($dnsOnly.Code -ne 'DNS_ONLY' -or $dnsOnly.OwnedNrpt -ne 1 -or $dnsOnly.MatchingRoutes -ne 0 -or -not $dnsOnly.Warning){
+    throw ('Reboot asymmetry missed DNS-only state: '+$dnsOnly.Code)
+  }
+  $balanced=Get-RebootAsymmetry @($asymOwned) @($asymRoute) $asymJournal
+  if($balanced.Code -ne 'BALANCED' -or $balanced.MatchingRoutes -ne 1 -or $balanced.Warning){
+    throw ('Reboot asymmetry false positive on matched route: '+$balanced.Code)
+  }
+  $wrongRoute=[pscustomobject]@{DestinationPrefix='192.0.2.10/32';NextHop='192.0.2.254';InterfaceIndex=9;RouteMetric=1}
+  $mismatched=Get-RebootAsymmetry @($asymOwned) @($wrongRoute) $asymJournal
+  if($mismatched.Code -ne 'DNS_ONLY'){throw 'Unmanaged same-prefix route masked reboot asymmetry'}
+  $routeOnly=Get-RebootAsymmetry @($asymForeign) @($asymRoute) $asymJournal
+  if($routeOnly.Code -ne 'ROUTE_ONLY'){throw ('Reverse reboot asymmetry not detected: '+$routeOnly.Code)}
+  $shapeMatched=Get-RebootAsymmetry @($asymLegacy) @($asymRoute) $null
+  if($shapeMatched.Code -ne 'BALANCED'){throw 'Journal-less /32 candidate did not match'}
+  $shapeMissing=Get-RebootAsymmetry @($asymLegacy) @(
+    [pscustomobject]@{DestinationPrefix='0.0.0.0/0';NextHop='192.0.2.1';InterfaceIndex=9;RouteMetric=1},
+    [pscustomobject]@{DestinationPrefix='203.0.113.0/24';NextHop='192.0.2.1';InterfaceIndex=9;RouteMetric=1}
+  ) $null
+  if($shapeMissing.Code -ne 'DNS_ONLY'){throw 'Journal-less asymmetry missed DNS-only state'}
+  $clean=Get-RebootAsymmetry @($asymForeign) @() $null
+  if($clean.Code -ne 'BALANCED' -or $clean.Warning){throw 'Clean snapshot was flagged as asymmetric'}
+  Write-Host 'Reboot asymmetry diagnostic PASS: DNS-only, matched, mismatched gateway, reverse, journal-less, clean.'
+
+  # Read-only inspect CLI must surface reboot asymmetry without mutating state.
+  Save-Json $StatePath $asymJournal
+  $stateBefore=[IO.File]::ReadAllBytes($StatePath)
+  function Get-DnsClientNrptRule {
+   [CmdletBinding()]
+   param([string]$Name)
+   return @($asymOwned)
+  }
+  function Get-NetRoute {
+   [CmdletBinding()]
+   param([int]$InterfaceIndex,[string]$AddressFamily)
+   return @()
+  }
+  try{
+    $asymOut=@(& $core -Action inspect -ConfigDir $testDir 3>&1)
+    $asymText=$asymOut -join ' '
+    if($asymText -notmatch 'Recovery inspection: REBOOT_ASYMMETRY'){
+      throw ('Inspect CLI did not report reboot asymmetry: '+$asymText)
+    }
+    if($asymText -notmatch 'Reboot asymmetry check: DNS_ONLY'){
+      throw ('Inspect CLI omitted asymmetry diagnostic line: '+$asymText)
+    }
+    $stateAfter=[IO.File]::ReadAllBytes($StatePath)
+    if(([Convert]::ToBase64String($stateBefore)) -cne ([Convert]::ToBase64String($stateAfter))){
+      throw 'Read-only inspect changed the recovery journal'
+    }
+  }finally{
+    Remove-Item -LiteralPath $StatePath -Force -ErrorAction SilentlyContinue
+  }
+  Write-Host 'Reboot asymmetry inspect CLI PASS: REBOOT_ASYMMETRY reported, journal bytes preserved.'
+
   Write-Host 'Configuration and multi-portable diagnostics PASS: corrupted bytes preserved, unattributed owner tag signaled.'
 
 
