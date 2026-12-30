@@ -840,7 +840,7 @@ try {
   }
   if(State){Restore-Own}
   if(!$ips.Count -and !$hostnames.Count){Write-Output 'No exceptions saved. Nothing to apply.';break}
-  $st=[ordered]@{version=8;ownerId=([guid]::NewGuid().ToString('D'));wifiIndex=[int]$wifi.ifIndex;routes=@();pendingRoutes=@();rules=@();ruleDetails=@()}
+  $st=[ordered]@{version=8;ownerId=([guid]::NewGuid().ToString('D'));wifiIndex=[int]$wifi.ifIndex;routes=@();pendingRoutes=@();rules=@();pendingRules=@();ruleDetails=@()}
   Save-Json $StatePath $st
   try{
    foreach($n in $hostnames){
