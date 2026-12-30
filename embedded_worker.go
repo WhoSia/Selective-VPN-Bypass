@@ -53,12 +53,16 @@ func validateWorkerArguments(executable,action,configDir,logPath string) error {
 func validatePortableFileBoundary(dir string) error {
  // Inspect each ancestor as well as the final Portable folder. A junction
  // above the folder must not hide behind a perfectly regular final directory.
+ // ModeSymlink alone misses NTFS junctions/reparse points on Windows, so the
+ // platform helper additionally checks FILE_ATTRIBUTE_REPARSE_POINT.
  // This is still path-based preflight, not a handle-bound identity guarantee.
  current:=filepath.Clean(dir)
  for {
   info,err:=os.Lstat(current)
   if err!=nil{return fmt.Errorf("cannot inspect portable folder ancestor: %w",err)}
-  if !info.IsDir() || info.Mode()&os.ModeSymlink!=0 {
+  reparse,reparseErr:=isReparsePoint(current)
+  if reparseErr!=nil{return fmt.Errorf("cannot inspect portable folder ancestor reparse attribute: %w",reparseErr)}
+  if !info.IsDir() || info.Mode()&os.ModeSymlink!=0 || reparse {
    return errors.New("portable folder path contains a redirected or non-directory component; refusing elevated operation")
   }
   parent:=filepath.Dir(current)
@@ -70,7 +74,9 @@ func validatePortableFileBoundary(dir string) error {
   stat,err:=os.Lstat(path)
   if errors.Is(err,os.ErrNotExist){continue}
   if err!=nil{return fmt.Errorf("cannot inspect portable data file %s: %w",name,err)}
-  if !stat.Mode().IsRegular() || stat.Mode()&os.ModeSymlink!=0 {
+  reparse,reparseErr:=isReparsePoint(path)
+  if reparseErr!=nil{return fmt.Errorf("cannot inspect portable data file %s reparse attribute: %w",name,reparseErr)}
+  if !stat.Mode().IsRegular() || stat.Mode()&os.ModeSymlink!=0 || reparse {
    return fmt.Errorf("portable data file %s is redirected or not a regular file",name)
   }
  }
