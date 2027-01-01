@@ -549,7 +549,7 @@
 - **실행/테스트 환경:** 샌드박스에 PowerShell 없음(로컬 런타임 미실행). GitHub Actions `Build Windows portable` [53182470710](https://github.com/WhoSia/Selective-VPN-Bypass/actions/runs/53182470710), `Isolated Windows network recovery integration` [53182470888](https://github.com/WhoSia/Selective-VPN-Bypass/actions/runs/53182470888) 대기 중. 실제 네트워크 설정 변경 없음.
 - **범위 밖 유지:** IPv6/DoH/QUIC/CDN 미지원, 사용자 쓰기 가능 저널 신뢰(P0), `PolicyStore` 설계, 어댑터 이름 하드코딩.
 
-## 2027-01-02 03:46 KST — Q458 CI 결과 [COMMITTED / CI SUCCESS]
+## 2027-01-02 03:45 KST — Q458 CI 결과 [COMMITTED / CI SUCCESS]
 
 - `fb2f437`+`a323072`(수정·테스트·원장 기록) 기준 두 워크플로 모두 성공:
 - [Build Windows portable 53182470710](https://github.com/WhoSia/Selective-VPN-Bypass/actions/runs/53182470710): SUCCESS. Windows PowerShell 5.1 회귀 테스트에 새 줄 `Canonical IPv4 boundary PASS: shorthand, zero-padded and out-of-range forms rejected; valid quads preserved.` 출력 확인, WinForms 초기화·GUI 3회 스모크·Go 테스트 7건·Windows x64 빌드 모두 PASS.
