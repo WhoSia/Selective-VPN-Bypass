@@ -1,0 +1,9 @@
+{
+  "schema": "harness.pointer/v1",
+  "lab": "Selective-VPN-Bypass",
+  "ssot_repo": "WhoSia/dispatch-hub",
+  "ssot_pin_sha": "130da8e7faf615cb7f1266701d7bf885906d9e23",
+  "verify_cmd": ["powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\\tests\\test-core.ps1", "go test ./...", "go build -trimpath -ldflags='-H windowsgui -s -w' -o SelectiveVPNBypass_GUI.exe ."],
+  "lang_policy": "Go 1.22 entrypoint (Windows-only syscalls) embedding PowerShell 5.1 sources (src/*.ps1); standard library only, no runtime dependencies",
+  "forbidden": ["force-push", "AI trailers (Co-Authored-By)", "GitHub Actions commits, tags or releases (build/artifact only)", "overwriting routes owned by other software (including Tailscale)", "publishing real IPs, private domains or personal exception lists", "auto-importing a previous user's settings"]
+}
