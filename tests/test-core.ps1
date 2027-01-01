@@ -68,6 +68,43 @@ try {
   # Import helper functions without touching the network. The list action reads only
   # this temporary JSON file; mocked rules are in-memory.
   . $core -Action list -ConfigDir $testDir | Out-Null
+  # Strict canonical IPv4 validation: .NET Framework TryParse alone accepts
+  # shorthand and zero-padded octets, which must not pass normalization or
+  # elevated recovery-journal validation.
+  foreach($badIp in @('1','1.2','1.2.3','010.0.2.1','192.0.2.256','192.0.02.1','0x7f.0.0.1')){
+    if(Is-IPv4 $badIp){throw "Non-canonical IPv4 accepted: $badIp"}
+  }
+  foreach($goodIp in @('0.0.0.0','192.0.2.53','255.255.255.255')){
+    if(-not (Is-IPv4 $goodIp)){throw "Canonical IPv4 rejected: $goodIp"}
+  }
+  if((Normalize-Target '192.0.2.10') -cne '192.0.2.10'){throw 'Canonical IPv4 target changed'}
+  foreach($badTarget in @('1.2.3','010.0.2.1','192.0.02.1','192.0.2.256')){
+    $rejected=$false
+    try{Normalize-Target $badTarget | Out-Null}catch{$rejected=$true}
+    if(-not $rejected){throw "Non-canonical IPv4 target accepted: $badTarget"}
+  }
+  foreach($badRoute in @(
+    [pscustomobject]@{prefix='192.0.2.10/32';gateway='1.2.3'},
+    [pscustomobject]@{prefix='192.0.2.10/32';gateway='010.0.2.1'},
+    [pscustomobject]@{prefix='192.00.2.10/32';gateway='192.0.2.1'}
+  )){
+    $candidate=[pscustomobject]@{version=5;wifiIndex=9;routes=@($badRoute);pendingRoutes=@();rules=@()}
+    $rejected=$false
+    try{Assert-RecoveryJournal $candidate}catch{$rejected=$true}
+    if(-not $rejected){throw ('Non-canonical recovery route accepted: '+$badRoute.prefix+' '+$badRoute.gateway)}
+  }
+  $mixedDns=[pscustomobject]@{version=8;ownerId=[guid]::NewGuid().ToString('D');wifiIndex=9;
+    rules=@('r1');ruleDetails=@([pscustomobject]@{name='r1';namespace='example.org';servers=@('1.2.3')});
+    routes=@();pendingRoutes=@();pendingRules=@()}
+  $rejected=$false
+  try{Assert-RecoveryJournal $mixedDns}catch{$rejected=$true}
+  if(-not $rejected){throw 'Shorthand journal DNS server accepted'}
+  $pendingDns=[pscustomobject]@{version=7;ownerId=[guid]::NewGuid().ToString('D');wifiIndex=9;
+    rules=@();routes=@();pendingRoutes=@();pendingRules=@([pscustomobject]@{namespace='example.org';servers=@('010.0.2.53')})}
+  $rejected=$false
+  try{Assert-RecoveryJournal $pendingDns}catch{$rejected=$true}
+  if(-not $rejected){throw 'Zero-padded pending DNS server accepted'}
+  Write-Host 'Canonical IPv4 boundary PASS: shorthand, zero-padded and out-of-range forms rejected; valid quads preserved.'
   $owned=[pscustomobject]@{
     Name='{00000000-0000-0000-0000-000000000001}'
     Namespace=@('example.com')
