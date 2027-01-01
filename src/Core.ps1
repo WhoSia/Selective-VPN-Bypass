@@ -84,9 +84,8 @@ function Save-Json($path,$value){
 function Normalize-Target([string]$s){
  $s=$s.Trim().TrimEnd('.').ToLowerInvariant()
  if(!$s){throw 'Enter a domain or IPv4 address.'}
- $ip=$null
  if($s -match '^(?:\d{1,3}\.){3}\d{1,3}$'){
-  if([Net.IPAddress]::TryParse($s,[ref]$ip) -and $ip.AddressFamily -eq 'InterNetwork'){return $ip.ToString()}
+  if(Is-IPv4 $s){return $s}
   throw 'Invalid IPv4 address.'
  }
  if($s -match '^[0-9.]+$' -or $s.Contains(':') -or $s.Contains('/') -or $s.Contains('*')){throw 'Enter a hostname or IPv4 address, not a URL or CIDR.'}
@@ -94,6 +93,9 @@ function Normalize-Target([string]$s){
  return $s
 }
 function Is-IPv4([string]$s){
+ # IPAddress.TryParse on .NET Framework also accepts shorthand ('1.2.3') and
+ # zero-padded octets. Only a canonical dotted-quad is a valid IPv4 address.
+ if($s -notmatch '^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$'){return $false}
  $ip=$null
  return ([Net.IPAddress]::TryParse($s,[ref]$ip) -and $ip.AddressFamily -eq 'InterNetwork')
 }
@@ -536,11 +538,7 @@ function Assert-RecoveryJournal($journal) {
   if($prefix -notmatch '^((?:[0-9]{1,3}\.){3}[0-9]{1,3})/32$'){
    throw 'Only IPv4 /32 journal routes can be restored.'
   }
-  $address=$null;$gateway=$null
-  if(-not [Net.IPAddress]::TryParse([string]$Matches[1],[ref]$address) -or
-     $address.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork -or
-     -not [Net.IPAddress]::TryParse([string]$record.gateway,[ref]$gateway) -or
-     $gateway.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork){
+  if(-not (Is-IPv4 ([string]$Matches[1])) -or -not (Is-IPv4 ([string]$record.gateway))){
    throw 'Invalid recovery journal IPv4 route record.'
   }
  }
