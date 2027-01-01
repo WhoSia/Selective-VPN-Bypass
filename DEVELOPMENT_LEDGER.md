@@ -541,6 +541,14 @@
   - [Isolated Windows network recovery integration `52765254644`](https://github.com/WhoSia/Selective-VPN-Bypass/actions/runs/52765254644): 격리 runner에서 실제 NRPT/ActiveStore 경로 주입·복구(v7/v8) PASS.
 - **미검증으로 남는 것:** 샌드박스에서 `pwsh` 미실행으로 AST·정적 검사는 Python 구조 검사만 수행(Windows PowerShell 5.1 실제 실행은 위 CI가 담당). `apply`의 `pendingRules=@()` 초기화는 관리자 권한·실제 어댑터가 필요한 경로라 자동 테스트 미포함 — 사용자 PC에서 실제 `Apply`→강제 재부팅→`Inspect`의 `REBOOT_ASYMMETRY`/`DNS_ONLY` 경고 및 `Restore` 확인 권장.
 
+## 2027-01-02 03:43 KST — Q458 IPv4 정규형 경계 강화 [COMMITTED / CI PENDING]
+
+- **동기:** `Is-IPv4`가 .NET Framework `IPAddress.TryParse`에만 의존해 축약형(`1`, `1.2.3`)과 0 패딩 옥텟(`010.0.2.1`)을 IPv4로 통과시켰다. `Assert-RecoveryJournal`의 게이트웨이·라우트 주소·v8 `ruleDetails`/`pendingRules` DNS 서버 검증과 `Normalize-Target` IPv4 분기가 같은 느슨한 파서를 사용했다. 네트워크 설정 변경 없음.
+- [`b44ea20`](https://github.com/WhoSia/Selective-VPN-Bypass/commit/b44ea20): `Is-IPv4`에 정규 점표기 4옥텟(0–255, 선행 0 금지) 정규식 가드를 추가하고, `Normalize-Target`과 `Assert-RecoveryJournal`의 라우트 주소·게이트웨이 검증을 `Is-IPv4`로 통일. `src/Core.ps1` 1파일 12줄 변경.
+- [`fb2f437`](https://github.com/WhoSia/Selective-VPN-Bypass/commit/fb2f437): 회귀 테스트 추가 — 축약형·0 패딩·범위 초과 IPv4 거부(허용 목록 3건 보존), `Normalize-Target` 거부, 저널 게이트웨이/prefix/v8 서버/`pendingRules` 서버 거부. `tests/test-core.ps1` +37줄.
+- **실행/테스트 환경:** 샌드박스에 PowerShell 없음(로컬 런타임 미실행). GitHub Actions `Build Windows portable` [53182470710](https://github.com/WhoSia/Selective-VPN-Bypass/actions/runs/53182470710), `Isolated Windows network recovery integration` [53182470888](https://github.com/WhoSia/Selective-VPN-Bypass/actions/runs/53182470888) 대기 중. 실제 네트워크 설정 변경 없음.
+- **범위 밖 유지:** IPv6/DoH/QUIC/CDN 미지원, 사용자 쓰기 가능 저널 신뢰(P0), `PolicyStore` 설계, 어댑터 이름 하드코딩.
+
 ## 이후 기록 템플릿
 
 ```markdown
