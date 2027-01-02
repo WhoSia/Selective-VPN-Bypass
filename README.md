@@ -12,6 +12,13 @@ A lightweight **portable Windows companion for SoftEther VPN Client**, developed
 
 **Latest verified CI package (2026-11-23 KST):** [Windows portable: redacted recovery support summary and corrected ACL readiness diagnostics](https://github.com/WhoSia/Selective-VPN-Bypass/actions/runs/45057250008) · artifact `SelectiveVPNBypass-Portable-Windows-x64` · ZIP SHA-256 `8089EF14EFD396B86053D723B2B3F7E6694161915EFFD033008D421B6F620C69`. PowerShell redaction and ACL rights/denied-metadata regressions, all three isolated GUI interaction trials, Go build/tests, and ZIP upload PASS. [Isolated Windows NRPT/route recovery](https://github.com/WhoSia/Selective-VPN-Bypass/actions/runs/45057249979) PASS. This does not establish authenticated elevated journal authority, cross-account UAC success, or live SoftEther routing.
 
+## Current state — 2027-01-02 (HEAD `54d8b4ae`)
+
+- **Latest verified CI (2027-01-02 03:45 KST):** [Build Windows portable 53182470710](https://github.com/WhoSia/Selective-VPN-Bypass/actions/runs/53182470710) **SUCCESS** — Windows PowerShell 5.1 regression suite (with the new canonical-IPv4 line), WinForms initialization, three GUI smoke trials, 7 Go tests and the Windows x64 build; [Isolated Windows network recovery integration 53182470888](https://github.com/WhoSia/Selective-VPN-Bypass/actions/runs/53182470888) **SUCCESS**. The previous package run [52765254449](https://github.com/WhoSia/Selective-VPN-Bypass/actions/runs/52765254449) (Q85) succeeded with ZIP SHA-256 `103907AD3E8C144DAD014E5DD28268E3FAE760D8440E8ED3C63C3A9B8E349D19`.
+- **Q458 canonical IPv4 boundary:** `Is-IPv4` now requires canonical dotted-quad IPv4 (0–255, no leading zeros) and rejects shorthand (`1.2.3`) and zero-padded (`010.0.2.1`) forms; `Normalize-Target` and `Assert-RecoveryJournal` route, gateway and DNS-server validation use it. Regression tests in `tests/test-core.ps1`.
+- **Q85 safety patches verified by CI:** `ConvertFrom-ValidatedDomains` shared saved-list validator (non-array, non-string, nested or null entries rejected with original bytes preserved), `apply` journal `pendingRules=@()`, read-only reboot-asymmetry diagnostic (`DNS_ONLY` / `ROUTE_ONLY` / `BALANCED`, `REBOOT_ASYMMETRY`), and the NTFS junction/reparse-point guard (`reparse_windows.go`).
+- **Still unverified or open:** live SoftEther routing, a real `Apply` → forced reboot → `Inspect`/`Restore` on the user's Windows PC, authenticated elevated journal authority (P0), IPv6/DoH/QUIC, and the global `PolicyStore` design. Dated evidence: [DEVELOPMENT_LEDGER.md](DEVELOPMENT_LEDGER.md).
+
 ## Features
 
 - Empty default exception list; add and remove domains (including .kr/.wiki) or IPv4 addresses.
